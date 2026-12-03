@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    QueryDesk.Core: provider abstractions, models, storage and UI-agnostic services.
+    Zero package dependencies and no WPF reference, so everything here is unit-testable
+    and reusable by any provider or front end.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(QueryDeskTfm)</TargetFramework>
+    <RootNamespace>QueryDesk.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="QueryDesk.Tests" />
+  </ItemGroup>
+
+</Project>

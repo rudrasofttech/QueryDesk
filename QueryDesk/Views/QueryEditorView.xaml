@@ -1,0 +1,35 @@
+<UserControl x:Class="QueryDesk.Views.QueryEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ae="http://icsharpcode.net/sharpdevelop/avalonedit"
+             xmlns:vm="clr-namespace:QueryDesk.ViewModels"
+             xmlns:v="clr-namespace:QueryDesk.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:QueryDocumentViewModel}">
+    <UserControl.InputBindings>
+        <KeyBinding Key="F" Modifiers="Ctrl" Command="{x:Static v:QueryEditorView.FindCommand}" />
+        <KeyBinding Key="H" Modifiers="Ctrl" Command="{x:Static v:QueryEditorView.ReplaceCommand}" />
+        <KeyBinding Key="F3" Command="{x:Static v:QueryEditorView.FindNextCommand}" />
+        <KeyBinding Key="F3" Modifiers="Shift" Command="{x:Static v:QueryEditorView.FindPreviousCommand}" />
+    </UserControl.InputBindings>
+
+    <DockPanel>
+        <v:FindReplaceBar x:Name="FindBar" DockPanel.Dock="Top" Visibility="Collapsed" />
+
+        <!-- Undo/redo, line numbers, selection etc. are AvalonEdit built-ins; the TextDocument (and so the undo stack) lives in the view model. -->
+        <ae:TextEditor x:Name="Editor"
+                       Document="{Binding Document}"
+                       FontFamily="{Binding Editor.FontFamily}"
+                       FontSize="{Binding Editor.FontSize}"
+                       WordWrap="{Binding Editor.WordWrap}"
+                       ShowLineNumbers="{Binding Editor.ShowLineNumbers}"
+                       Background="{DynamicResource QD.Brush.EditorBackground}"
+                       Foreground="{DynamicResource QD.Brush.EditorForeground}"
+                       LineNumbersForeground="{DynamicResource QD.Brush.LineNumbers}"
+                       HorizontalScrollBarVisibility="Auto"
+                       VerticalScrollBarVisibility="Auto"
+                       Padding="6,2,0,0" />
+    </DockPanel>
+</UserControl>

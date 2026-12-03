@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The only project that references Microsoft.Data.SqlClient. Everything SQL Server-specific
+    (connection strings, GO splitting, catalog queries, error formatting) stays in here.
+    SqlClient 7.x no longer drags in Azure.Identity / MSAL, which keeps the install small and
+    honours the "no cloud dependencies" rule. Entra ID auth would be an explicit opt-in via
+    Microsoft.Data.SqlClient.Extensions.Azure — deliberately not referenced.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(QueryDeskTfm)</TargetFramework>
+    <RootNamespace>QueryDesk.Providers.SqlServer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\QueryDesk.Core\QueryDesk.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="QueryDesk.Tests" />
+  </ItemGroup>
+
+</Project>

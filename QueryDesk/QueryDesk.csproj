@@ -1,0 +1,48 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(QueryDeskTfm)-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>QueryDesk</RootNamespace>
+    <AssemblyName>QueryDesk</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\QueryDesk.ico</ApplicationIcon>
+    <!-- ===== Startup & memory =====
+         Workstation, non-concurrent GC: no background GC thread, smaller heap reservation.
+         ConserveMemory nudges the GC to compact rather than grow (helps idle memory after
+         a large result set is closed). TieredPGO is the .NET default and left on. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <!-- Publishing (framework-dependent + ReadyToRun) is configured in
+       Properties/PublishProfiles/win-x64.pubxml:
+         dotnet publish QueryDesk -p:PublishProfile=win-x64 -->
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\QueryDesk.Core\QueryDesk.Core.csproj" />
+    <ProjectReference Include="..\QueryDesk.Providers.SqlServer\QueryDesk.Providers.SqlServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Editor\TSql.xshd" LogicalName="QueryDesk.Editor.TSql.xshd" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\QueryDesk.ico" />
+  </ItemGroup>
+</Project>

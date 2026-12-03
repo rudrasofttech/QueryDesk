@@ -1,0 +1,48 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+      Dark palette: the brand teals adapted for a dark background. Same keys as Light.xaml.
+      Rudra Softtech brand: deep teal #005551 (primary), logo teal #0EA08E (secondary),
+      #333333 headings, #666666 body text, #F8F8F8 panels, #E9E9E9 borders.
+    -->
+    <SolidColorBrush x:Key="QD.Brush.Window" Color="#1B1F1F" />
+    <SolidColorBrush x:Key="QD.Brush.Sidebar" Color="#212626" />
+    <SolidColorBrush x:Key="QD.Brush.Toolbar" Color="#272D2D" />
+    <SolidColorBrush x:Key="QD.Brush.Panel" Color="#1B1F1F" />
+    <SolidColorBrush x:Key="QD.Brush.Border" Color="#354040" />
+    <SolidColorBrush x:Key="QD.Brush.Input" Color="#2A3030" />
+    <SolidColorBrush x:Key="QD.Brush.InputBorder" Color="#43504F" />
+    <SolidColorBrush x:Key="QD.Brush.Foreground" Color="#E0E3E2" />
+    <SolidColorBrush x:Key="QD.Brush.Muted" Color="#99A6A4" />
+    <SolidColorBrush x:Key="QD.Brush.Accent" Color="#0B8A7C" />
+    <SolidColorBrush x:Key="QD.Brush.AccentForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="QD.Brush.Hover" Color="#283131" />
+    <SolidColorBrush x:Key="QD.Brush.Selected" Color="#0F4540" />
+    <SolidColorBrush x:Key="QD.Brush.SelectedInactive" Color="#2C3534" />
+    <SolidColorBrush x:Key="QD.Brush.TabInactive" Color="#242A2A" />
+    <SolidColorBrush x:Key="QD.Brush.Error" Color="#F48771" />
+    <SolidColorBrush x:Key="QD.Brush.Warning" Color="#D7B44A" />
+    <SolidColorBrush x:Key="QD.Brush.Success" Color="#3CCFB8" />
+    <SolidColorBrush x:Key="QD.Brush.Null" Color="#7A8584" />
+    <SolidColorBrush x:Key="QD.Brush.GridLine" Color="#2B3333" />
+    <SolidColorBrush x:Key="QD.Brush.GridAlt" Color="#1F2424" />
+    <SolidColorBrush x:Key="QD.Brush.ScrollThumb" Color="#4A5655" />
+    <SolidColorBrush x:Key="QD.Brush.Overlay" Color="#80000000" />
+    <SolidColorBrush x:Key="QD.Brush.StatusBar" Color="#005551" />
+    <SolidColorBrush x:Key="QD.Brush.StatusBarForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="QD.Brush.EditorBackground" Color="#1B1F1F" />
+    <SolidColorBrush x:Key="QD.Brush.EditorForeground" Color="#E0E3E2" />
+    <SolidColorBrush x:Key="QD.Brush.EditorSelection" Color="#1F5A53" />
+    <SolidColorBrush x:Key="QD.Brush.EditorCurrentLine" Color="#232929" />
+    <SolidColorBrush x:Key="QD.Brush.LineNumbers" Color="#6E8C88" />
+    <SolidColorBrush x:Key="QD.Brush.Icon.Server" Color="#3CCFB8" />
+    <SolidColorBrush x:Key="QD.Brush.Icon.Database" Color="#E2C08D" />
+    <SolidColorBrush x:Key="QD.Brush.Icon.Table" Color="#3CCFB8" />
+    <SolidColorBrush x:Key="QD.Brush.Icon.Code" Color="#C586C0" />
+
+    <!-- Built-in controls draw selection with SystemColors; overriding the keys here themes them without re-templating. -->
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#0F4540" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#2C3534" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#FFFFFF" />
+</ResourceDictionary>

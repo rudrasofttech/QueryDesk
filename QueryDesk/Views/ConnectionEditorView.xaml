@@ -1,0 +1,79 @@
+<UserControl x:Class="QueryDesk.Views.ConnectionEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:QueryDesk.ViewModels"
+             xmlns:v="clr-namespace:QueryDesk.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:ConnectionEditorViewModel}"
+             Background="{DynamicResource QD.Brush.Sidebar}">
+    <!-- Compact inline form: Enter saves, Esc cancels. -->
+    <UserControl.InputBindings>
+        <KeyBinding Key="Enter" Command="{Binding SaveCommand}" />
+        <KeyBinding Key="Escape" Command="{Binding CancelCommand}" />
+    </UserControl.InputBindings>
+
+    <UserControl.Resources>
+        <Style TargetType="TextBlock" x:Key="Label">
+            <Setter Property="Foreground" Value="{DynamicResource QD.Brush.Muted}" />
+            <Setter Property="Margin" Value="0,6,0,2" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="10,2,10,10">
+            <TextBlock Text="Server" Style="{StaticResource Label}" />
+            <TextBox x:Name="ServerBox" Text="{Binding Server, UpdateSourceTrigger=PropertyChanged}" ToolTip="host, host\instance or host,port" />
+
+            <TextBlock Text="Name (optional)" Style="{StaticResource Label}" />
+            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock Text="Authentication" Style="{StaticResource Label}" />
+            <StackPanel Orientation="Horizontal">
+                <RadioButton Content="Windows" Margin="0,0,12,0"
+                             IsChecked="{Binding UseSqlAuthentication, Converter={x:Static v:InverseBoolConverter.Instance}}" />
+                <RadioButton Content="SQL login" IsChecked="{Binding UseSqlAuthentication}" />
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding UseSqlAuthentication, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="User" Style="{StaticResource Label}" />
+                <TextBox Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Style="{StaticResource Label}">
+                    <Run Text="Password" /> <Run Text="{Binding PasswordHint, Mode=OneWay}" />
+                </TextBlock>
+                <PasswordBox x:Name="PasswordBox" PasswordChanged="OnPasswordChanged" />
+            </StackPanel>
+
+            <TextBlock Text="Database (optional)" Style="{StaticResource Label}" />
+            <TextBox Text="{Binding Database, UpdateSourceTrigger=PropertyChanged}" />
+
+            <CheckBox Content="Encrypt connection" IsChecked="{Binding Encrypt}" Margin="0,8,0,0" />
+            <CheckBox Content="Trust server certificate" IsChecked="{Binding TrustServerCertificate}" Margin="0,4,0,0"
+                      ToolTip="Needed for local/dev servers with self-signed certificates" />
+
+            <TextBlock Text="{Binding TestResult}" TextWrapping="Wrap" Margin="0,8,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource QD.Brush.Error}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding TestSucceeded}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource QD.Brush.Success}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsTesting}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource QD.Brush.Muted}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button Content="Save" Style="{StaticResource QD.Button.Primary}" Command="{Binding SaveCommand}" />
+                <Button Content="Test" Margin="6,0,0,0" Command="{Binding TestCommand}" />
+                <Button Content="Cancel" Margin="6,0,0,0" Command="{Binding CancelCommand}" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

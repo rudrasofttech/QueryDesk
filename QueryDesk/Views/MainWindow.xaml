@@ -1,0 +1,203 @@
+<Window x:Class="QueryDesk.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:QueryDesk.ViewModels"
+        xmlns:v="clr-namespace:QueryDesk.Views"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance vm:MainViewModel}"
+        Title="QueryDesk" Icon="/Assets/QueryDesk.ico" Width="1280" Height="800" MinWidth="720" MinHeight="420"
+        Background="{DynamicResource QD.Brush.Window}"
+        Foreground="{DynamicResource QD.Brush.Foreground}"
+        FontFamily="{StaticResource QD.Font.Ui}" FontSize="12.5"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        WindowStartupLocation="CenterScreen">
+
+    <!-- Keyboard-first: every action has a shortcut, and everything is also in the palette. -->
+    <Window.InputBindings>
+        <KeyBinding Key="P" Modifiers="Ctrl+Shift" Command="{Binding ShowCommandPaletteCommand}" />
+        <KeyBinding Key="P" Modifiers="Ctrl" Command="{Binding QuickSearchCommand}" />
+        <KeyBinding Key="F5" Command="{Binding ExecuteCommand}" />
+        <KeyBinding Key="E" Modifiers="Ctrl" Command="{Binding ExecuteCommand}" />
+        <KeyBinding Key="F5" Modifiers="Shift" Command="{Binding StopCommand}" />
+        <KeyBinding Key="Cancel" Modifiers="Ctrl" Command="{Binding StopCommand}" />
+        <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewQueryCommand}" />
+        <KeyBinding Key="O" Modifiers="Ctrl" Command="{Binding OpenCommand}" />
+        <KeyBinding Key="S" Modifiers="Ctrl" Command="{Binding SaveCommand}" />
+        <KeyBinding Key="S" Modifiers="Ctrl+Shift" Command="{Binding SaveAsCommand}" />
+        <KeyBinding Key="W" Modifiers="Ctrl" Command="{Binding CloseDocumentCommand}" />
+        <KeyBinding Key="F4" Modifiers="Ctrl" Command="{Binding CloseDocumentCommand}" />
+        <KeyBinding Key="R" Modifiers="Ctrl" Command="{Binding ToggleResultsCommand}" />
+        <KeyBinding Key="E" Modifiers="Ctrl+Shift" Command="{Binding ExportResultsCommand}" />
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="22" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="RootGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="270" MinWidth="160" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="300" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ================= Sidebar: Connections + Object Explorer ================= -->
+            <Grid Grid.Column="0" Background="{DynamicResource QD.Brush.Sidebar}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="30" />
+                    <RowDefinition x:Name="ConnectionsRow" Height="170" MinHeight="60" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="30" />
+                    <RowDefinition Height="*" MinHeight="80" />
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource QD.Button.Tool}" ToolTip="New connection"
+                            Command="{Binding Connections.NewCommand}">
+                        <TextBlock Text="&#xE710;" Style="{StaticResource QD.Icon}" />
+                    </Button>
+                    <TextBlock Text="CONNECTIONS" Style="{StaticResource QD.SectionHeader}" />
+                </DockPanel>
+
+                <v:ConnectionsView Grid.Row="1" DataContext="{Binding Connections}" />
+
+                <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" ResizeDirection="Rows"
+                              BorderBrush="{DynamicResource QD.Brush.Border}" BorderThickness="0,1,0,0" />
+
+                <DockPanel Grid.Row="3">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource QD.Button.Tool}" ToolTip="Refresh"
+                            Command="{Binding RefreshExplorerCommand}">
+                        <TextBlock Text="&#xE72C;" Style="{StaticResource QD.Icon}" />
+                    </Button>
+                    <TextBlock Text="EXPLORER" Style="{StaticResource QD.SectionHeader}" />
+                </DockPanel>
+
+                <v:ExplorerView Grid.Row="4" DataContext="{Binding Explorer}" />
+            </Grid>
+
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" ResizeDirection="Columns"
+                          Background="{DynamicResource QD.Brush.Border}" />
+
+            <!-- ================= Editor + Results ================= -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" MinHeight="80" />
+                    <RowDefinition x:Name="ResultsSplitterRow" Height="Auto" />
+                    <RowDefinition x:Name="ResultsRow" Height="280" MinHeight="0" />
+                </Grid.RowDefinitions>
+
+                <!-- Query toolbar: connection, database, run/stop, timer -->
+                <Border Grid.Row="0" Background="{DynamicResource QD.Brush.Toolbar}" BorderBrush="{DynamicResource QD.Brush.Border}"
+                        BorderThickness="0,0,0,1" Padding="6,4"
+                        IsEnabled="{Binding HasDocuments}">
+                    <DockPanel LastChildFill="False">
+                        <ComboBox DockPanel.Dock="Left" Width="200" ToolTip="Connection for this tab"
+                                  ItemsSource="{Binding Connections.Items}"
+                                  SelectedValuePath="Id" SelectedValue="{Binding ActiveDocument.ConnectionId}"
+                                  IsEnabled="{Binding ActiveDocument.IsExecuting, Converter={x:Static v:InverseBoolConverter.Instance}}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="vm:ConnectionItemViewModel">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <ComboBox DockPanel.Dock="Left" Width="170" Margin="6,0,0,0" ToolTip="Database for this tab"
+                                  ItemsSource="{Binding ActiveDocument.Databases}" SelectedItem="{Binding ActiveDocument.DatabaseSelection}"
+                                  DropDownOpened="OnDatabaseDropDownOpened"
+                                  IsEnabled="{Binding ActiveDocument.IsExecuting, Converter={x:Static v:InverseBoolConverter.Instance}}" />
+
+                        <Button DockPanel.Dock="Left" Margin="10,0,0,0" Style="{StaticResource QD.Button.Primary}" Padding="10,2"
+                                Command="{Binding ExecuteCommand}" ToolTip="Execute (F5) — runs the selection, or the whole script">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" Style="{StaticResource QD.Icon}" Margin="0,0,6,0" />
+                                <TextBlock Text="Run" />
+                            </StackPanel>
+                        </Button>
+                        <Button DockPanel.Dock="Left" Margin="4,0,0,0" Padding="8,2" Command="{Binding StopCommand}"
+                                IsEnabled="{Binding ActiveDocument.IsExecuting}" ToolTip="Stop (Shift+F5)">
+                            <TextBlock Text="&#xE71A;" Style="{StaticResource QD.Icon}" />
+                        </Button>
+
+                        <TextBlock DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource QD.Font.Mono}"
+                                   Text="{Binding ActiveDocument.ElapsedText}" Foreground="{DynamicResource QD.Brush.Muted}" />
+
+                        <Button DockPanel.Dock="Right" Style="{StaticResource QD.Button.Tool}" Command="{Binding ShowCommandPaletteCommand}"
+                                ToolTip="Command palette (Ctrl+Shift+P)">
+                            <TextBlock Text="Ctrl+Shift+P" Foreground="{DynamicResource QD.Brush.Muted}" />
+                        </Button>
+                    </DockPanel>
+                </Border>
+
+                <!-- Document tabs: one shared editor instance, swapped per tab -->
+                <TabControl Grid.Row="1" Style="{StaticResource QD.TabControl}"
+                            ItemsSource="{Binding Documents}" SelectedItem="{Binding ActiveDocument}">
+                    <TabControl.ItemContainerStyle>
+                        <Style TargetType="TabItem" BasedOn="{StaticResource QD.DocumentTabItem}">
+                            <EventSetter Event="MouseUp" Handler="OnTabMouseUp" />
+                            <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+                        </Style>
+                    </TabControl.ItemContainerStyle>
+                    <TabControl.ItemTemplate>
+                        <DataTemplate DataType="vm:QueryDocumentViewModel">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                <TextBlock Text="&#xE768;" Style="{StaticResource QD.Icon}" FontSize="9" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource QD.Brush.Success}"
+                                           Visibility="{Binding IsExecuting, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource QD.Button.Tool}" Padding="4,0" Margin="6,0,0,0" ToolTip="Close (Ctrl+W)"
+                                        Command="{Binding DataContext.CloseDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}">
+                                    <TextBlock Text="&#xE711;" Style="{StaticResource QD.Icon}" FontSize="9" />
+                                </Button>
+                            </StackPanel>
+                        </DataTemplate>
+                    </TabControl.ItemTemplate>
+                    <TabControl.ContentTemplate>
+                        <DataTemplate DataType="vm:QueryDocumentViewModel">
+                            <v:QueryEditorView />
+                        </DataTemplate>
+                    </TabControl.ContentTemplate>
+                </TabControl>
+
+                <!-- Empty state -->
+                <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding HasDocuments, Converter={x:Static v:InverseBoolToVisibilityConverter.Instance}}">
+                    <TextBlock Foreground="{DynamicResource QD.Brush.Muted}" FontSize="13" LineHeight="24">
+                        <Run Text="Ctrl+N" FontFamily="{StaticResource QD.Font.Mono}" />  New query<LineBreak />
+                        <Run Text="Ctrl+O" FontFamily="{StaticResource QD.Font.Mono}" />  Open script<LineBreak />
+                        <Run Text="Ctrl+P" FontFamily="{StaticResource QD.Font.Mono}" />  Find a table, view or procedure<LineBreak />
+                        <Run Text="Ctrl+Shift+P" FontFamily="{StaticResource QD.Font.Mono}" />  All commands
+                    </TextBlock>
+                </StackPanel>
+
+                <GridSplitter Grid.Row="2" Height="4" HorizontalAlignment="Stretch" ResizeDirection="Rows"
+                              Background="{DynamicResource QD.Brush.Border}"
+                              Visibility="{Binding ResultsVisible, Converter={StaticResource BoolToVisibility}}" />
+
+                <v:ResultsView Grid.Row="3" DataContext="{Binding ActiveDocument.Results}"
+                               Visibility="{Binding DataContext.ResultsVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}" />
+            </Grid>
+        </Grid>
+
+        <!-- ================= Status bar ================= -->
+        <Border Grid.Row="1" Background="{DynamicResource QD.Brush.StatusBar}" TextElement.Foreground="{DynamicResource QD.Brush.StatusBarForeground}"
+                Padding="8,0">
+            <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Text="{Binding ConnectionStatus}" />
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Run Text="Ln" /> <Run Text="{Binding ActiveDocument.CaretLine, Mode=OneWay}" /><Run Text=", Col" /> <Run Text="{Binding ActiveDocument.CaretColumn, Mode=OneWay}" />
+                </TextBlock>
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Text="{Binding ActiveDocument.ExecutionStatus}" />
+                <TextBlock VerticalAlignment="Center" Margin="16,0,0,0" Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <!-- ================= Command palette / Quick Search overlay ================= -->
+        <v:QuickPickOverlay Grid.RowSpan="2" DataContext="{Binding QuickPick}" />
+    </Grid>
+</Window>

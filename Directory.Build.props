@@ -1,0 +1,27 @@
+<Project>
+  <!--
+    Shared build settings for every QueryDesk project.
+
+    Target framework lives here so moving runtimes is a one-line change.
+    NOTE: .NET 9 reached end of support on 2026-11-10. The spec pins .NET 9, so it stays
+    the default, but switching to the .NET 10 LTS (supported to Nov 2028) is just:
+        <QueryDeskTfm>net10.0</QueryDeskTfm>
+  -->
+  <PropertyGroup>
+    <QueryDeskTfm>net9.0</QueryDeskTfm>
+
+    <!-- C# 13 = the language version that ships with the .NET 9 SDK. Pinned so code that
+         compiles on a newer SDK still compiles on the 9.0 SDK. -->
+    <LangVersion>13.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+
+    <!-- SqlClient ships ~13 satellite resource languages; English only keeps the install small. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <Company>QueryDesk</Company>
+    <Product>QueryDesk</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,53 @@
+<UserControl x:Class="QueryDesk.Views.QuickPickOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:QueryDesk.ViewModels"
+             xmlns:v="clr-namespace:QueryDesk.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:QuickPickViewModel}"
+             Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}"
+             Panel.ZIndex="100">
+    <Grid>
+        <!-- Click outside to dismiss -->
+        <Border Background="{DynamicResource QD.Brush.Overlay}" MouseLeftButtonDown="OnBackdropMouseDown" />
+
+        <Border Width="620" VerticalAlignment="Top" Margin="0,48,0,0" MaxHeight="460"
+                Background="{DynamicResource QD.Brush.Sidebar}" BorderBrush="{DynamicResource QD.Brush.InputBorder}" BorderThickness="1"
+                Padding="6">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.35" />
+            </Border.Effect>
+            <DockPanel>
+                <Grid DockPanel.Dock="Top">
+                    <TextBox x:Name="QueryBox" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" FontSize="13" Padding="6,5"
+                             PreviewKeyDown="OnQueryKeyDown" />
+                    <TextBlock Text="{Binding Placeholder}" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{DynamicResource QD.Brush.Muted}" FontSize="13"
+                               Visibility="{Binding Query, Converter={x:Static v:NullToCollapsedConverter.Instance}, ConverterParameter=invert}" />
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Top" Text="{Binding StatusText}" Margin="8,8,8,4" Foreground="{DynamicResource QD.Brush.Muted}"
+                           Visibility="{Binding StatusText, Converter={x:Static v:NullToCollapsedConverter.Instance}}" />
+
+                <ListBox x:Name="List" Margin="0,4,0,0" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}"
+                         Focusable="False" PreviewMouseLeftButtonUp="OnListClick">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="vm:QuickPickItem">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" Width="18" Foreground="{DynamicResource QD.Brush.Muted}"
+                                           FontFamily="{StaticResource QD.Font.Mono}" />
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Hint}" Margin="12,0,0,0" Foreground="{DynamicResource QD.Brush.Muted}" />
+                                <TextBlock TextTrimming="CharacterEllipsis">
+                                    <Run Text="{Binding Label, Mode=OneWay}" />
+                                    <Run Text="{Binding Description, Mode=OneWay}" Foreground="{DynamicResource QD.Brush.Muted}" FontSize="11" />
+                                </TextBlock>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>
