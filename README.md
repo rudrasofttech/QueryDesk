@@ -194,7 +194,7 @@ Nothing is sent anywhere.
 
 ## License
 
-QueryDesk is open source. See [LICENSE](LICENSE) for details.
+QueryDesk is released under the [MIT License](LICENSE).
 
 ## Acknowledgements
 
