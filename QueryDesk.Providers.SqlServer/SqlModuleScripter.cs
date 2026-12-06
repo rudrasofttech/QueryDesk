@@ -46,6 +46,7 @@ public static partial class SqlModuleScripter
             ExplorerNodeKind.StoredProcedure => "PROCEDURE",
             ExplorerNodeKind.Function => "FUNCTION",
             ExplorerNodeKind.Trigger => "TRIGGER",
+            ExplorerNodeKind.Table => "TABLE",
             _ => throw new ArgumentException($"{node.Kind} can't be dropped by script.", nameof(node)),
         };
 

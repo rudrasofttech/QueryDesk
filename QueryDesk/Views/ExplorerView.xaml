@@ -8,7 +8,8 @@
              d:DataContext="{d:DesignInstance vm:ExplorerViewModel}">
     <Grid>
         <!-- Virtualized tree; children load on first expand (ExplorerItemViewModel.IsExpanded). -->
-        <TreeView x:Name="Tree" ItemsSource="{Binding Roots}" SelectedItemChanged="OnSelectedItemChanged">
+        <TreeView x:Name="Tree" ItemsSource="{Binding Roots}" SelectedItemChanged="OnSelectedItemChanged"
+                  ContextMenuOpening="OnContextMenuOpening">
             <TreeView.InputBindings>
                 <KeyBinding Key="Enter" Command="{Binding OpenCommand}" />
                 <KeyBinding Key="Enter" Modifiers="Alt" Command="{Binding ScriptAlterCommand}" />
@@ -56,11 +57,24 @@
                     <MenuItem Header="Open / Select Top 1000" Command="{Binding OpenCommand}" InputGestureText="Enter" />
                     <MenuItem Header="New Query" Command="{Binding NewQueryCommand}" />
                     <Separator />
-                    <MenuItem Header="Script as ALTER" Command="{Binding ScriptAlterCommand}" IsEnabled="{Binding CanScriptSelected}" InputGestureText="Alt+Enter" />
-                    <MenuItem Header="Script as CREATE OR ALTER" Command="{Binding ScriptCreateOrAlterCommand}" IsEnabled="{Binding CanScriptSelected}" />
-                    <MenuItem Header="Script as CREATE" Command="{Binding ScriptCreateCommand}" IsEnabled="{Binding CanScriptSelected}" />
-                    <MenuItem Header="Script as DROP" Command="{Binding ScriptDropCommand}" IsEnabled="{Binding CanScriptSelected}" />
-                    <Separator />
+                    <!-- Only the scripting options that apply to the selected object are shown. -->
+                    <MenuItem Header="Script as ALTER" Command="{Binding ScriptAlterCommand}" InputGestureText="Alt+Enter"
+                              Visibility="{Binding CanScriptModule, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as CREATE OR ALTER" Command="{Binding ScriptCreateOrAlterCommand}"
+                              Visibility="{Binding CanScriptModule, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as CREATE" Command="{Binding ScriptCreateCommand}"
+                              Visibility="{Binding CanScriptSelected, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as DROP" Command="{Binding ScriptDropCommand}"
+                              Visibility="{Binding CanScriptSelected, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as SELECT" Command="{Binding ScriptSelectCommand}"
+                              Visibility="{Binding CanScriptTable, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as INSERT" Command="{Binding ScriptInsertCommand}"
+                              Visibility="{Binding CanScriptTable, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as UPDATE" Command="{Binding ScriptUpdateCommand}"
+                              Visibility="{Binding CanScriptTable, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="Script as DELETE" Command="{Binding ScriptDeleteCommand}"
+                              Visibility="{Binding CanScriptTable, Converter={StaticResource BoolToVisibility}}" />
+                    <Separator Visibility="{Binding CanScriptSelected, Converter={StaticResource BoolToVisibility}}" />
                     <MenuItem Header="Copy Name" Command="{Binding CopyNameCommand}" />
                     <MenuItem Header="Refresh" Command="{Binding RefreshCommand}" />
                     <Separator />

@@ -44,7 +44,8 @@ internal sealed class SqlServerConnectionManager : IConnectionManager
 {
     private const string ServerInfoQuery =
         "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)), " +
-        "CAST(SERVERPROPERTY('Edition') AS nvarchar(128)), CAST(@@SERVERNAME AS nvarchar(256));";
+        "CAST(SERVERPROPERTY('Edition') AS nvarchar(128)), CAST(@@SERVERNAME AS nvarchar(256)), " +
+        "CAST(SERVERPROPERTY('EngineEdition') AS int);";
 
     public async Task<ConnectionTestResult> TestAsync(ConnectionProfile profile, string? password, CancellationToken cancellationToken)
     {
@@ -83,7 +84,8 @@ internal sealed class SqlServerConnectionManager : IConnectionManager
         return new ServerInfo(
             reader.IsDBNull(0) ? connection.ServerVersion : reader.GetString(0),
             reader.IsDBNull(1) ? null : reader.GetString(1),
-            reader.IsDBNull(2) ? null : reader.GetString(2));
+            reader.IsDBNull(2) ? null : reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetInt32(3));
     }
 }
 

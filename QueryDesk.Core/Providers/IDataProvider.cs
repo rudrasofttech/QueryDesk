@@ -98,9 +98,17 @@ public interface IObjectExplorerProvider
     string? BuildDefaultScript(ExplorerNode node);
 
     /// <summary>
-    /// Scripts a programmable object (<see cref="ExplorerNode.IsProgrammable"/>) from its definition on
-    /// the server, ready to edit and execute. Returns an explanatory comment when there is no readable
-    /// definition (e.g. WITH ENCRYPTION).
+    /// Scripts an object, ready to edit and execute. Programmable objects are scripted from their stored
+    /// definition; tables are generated from catalog metadata (CREATE TABLE, DROP, and DML templates).
+    /// Only actions where <see cref="ExplorerNode.Supports"/> is true are valid. Returns an explanatory
+    /// comment when there is no readable definition (e.g. WITH ENCRYPTION).
     /// </summary>
     Task<string> ScriptObjectAsync(IServerConnection connection, ExplorerNode node, ScriptAction action, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Scripts offered for a node: "New …" templates (e.g. New Stored Procedure on the Stored Procedures
+    /// folder, New Trigger on a specific table) and database-level scripts (New / Delete Database).
+    /// <paramref name="node"/> is null for the server root. Empty when there are none. No database access.
+    /// </summary>
+    IReadOnlyList<ObjectTemplate> GetNewObjectTemplates(IServerConnection connection, ExplorerNode? node);
 }

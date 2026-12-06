@@ -50,8 +50,11 @@ public sealed class ConnectionProfile
     public override string ToString() => DisplayName;
 }
 
-public sealed record ServerInfo(string ProductVersion, string? Edition, string? ServerName)
+/// <param name="EngineEdition">SERVERPROPERTY('EngineEdition'): 5 = Azure SQL Database, 8 = Azure SQL Managed Instance.</param>
+public sealed record ServerInfo(string ProductVersion, string? Edition, string? ServerName, int? EngineEdition = null)
 {
+    public bool IsAzureSqlDatabase => EngineEdition == 5;
+
     public string DisplayText =>
         string.IsNullOrEmpty(Edition) ? ProductVersion : $"{ProductVersion} · {Edition}";
 }
