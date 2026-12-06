@@ -20,6 +20,18 @@
        Properties/PublishProfiles/win-x64.pubxml:
          dotnet publish QueryDesk -p:PublishProfile=win-x64 -->
 
+  <!-- ===== Microsoft Store (MSIX) =====
+       The QueryDesk.Package project builds this app with QueryDeskMsix=true and a specific
+       runtime (win-x64 / win-arm64). Store installs can't ask users to install .NET, so that
+       build bundles the runtime (self-contained). Normal builds and the Inno Setup installer
+       stay framework-dependent. -->
+  <PropertyGroup>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(QueryDeskMsix)' == 'true'">
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
   </ItemGroup>

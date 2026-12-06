@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX manifest for the Microsoft Store release of QueryDesk.
+
+  Identity values come from Partner Center (QueryDesk > Product management > Product identity).
+  Do not change Name or Publisher: the Store rejects packages whose identity doesn't match.
+
+  Version: Major.Minor.Build.0. The Store requires the last part to be 0 and every new
+  submission to have a higher version than the last one.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="63040RudraSofttech.QueryDesk"
+    Publisher="CN=64D423FF-F013-452A-8056-58F38A3C97F9"
+    Version="0.1.0.0" />
+
+  <Properties>
+    <DisplayName>QueryDesk</DisplayName>
+    <PublisherDisplayName>Rudra Softtech</PublisherDisplayName>
+    <Logo>Images\StoreLogo.png</Logo>
+    <Description>A lightweight, keyboard-first SQL workspace for SQL Server and Azure SQL developers.</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 version 1809 or later -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate" />
+  </Resources>
+
+  <Applications>
+    <Application Id="QueryDesk"
+                 Executable="$targetnametoken$.exe"
+                 EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="QueryDesk"
+        Description="A lightweight, keyboard-first SQL workspace for SQL Server and Azure SQL developers."
+        BackgroundColor="transparent"
+        Square150x150Logo="Images\Square150x150Logo.png"
+        Square44x44Logo="Images\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Images\Wide310x150Logo.png"
+          Square71x71Logo="Images\SmallTile.png"
+          Square310x310Logo="Images\LargeTile.png" />
+        <uap:SplashScreen Image="Images\SplashScreen.png" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- Adds QueryDesk to "Open with" for .sql files (doesn't take over the user's default). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="sqlscript">
+            <uap:DisplayName>SQL Script</uap:DisplayName>
+            <uap:Logo>Images\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.sql</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Standard for desktop (WPF) apps. Partner Center asks for a one-line justification. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
