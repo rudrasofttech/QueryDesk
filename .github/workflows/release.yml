@@ -52,10 +52,10 @@ jobs:
           dotnet-version: '9.0.x'
 
       - name: Build
-        run: dotnet build QueryDesk-Sol.sln -c Release -p:Version=${{ steps.version.outputs.VERSION }}
+        run: dotnet build QueryDesk/QueryDesk.csproj -c Release -p:Version=${{ steps.version.outputs.VERSION }}
 
       - name: Test
-        run: dotnet test tests/QueryDesk.Tests -c Release --no-build
+        run: dotnet test tests/QueryDesk.Tests/QueryDesk.Tests.csproj -c Release
 
       - name: Install Inno Setup
         shell: pwsh
