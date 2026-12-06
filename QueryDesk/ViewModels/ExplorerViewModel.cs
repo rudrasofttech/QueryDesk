@@ -30,11 +30,39 @@ public sealed partial class ExplorerViewModel : ObservableObject
     public ObservableCollection<ExplorerItemViewModel> Roots { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanScriptSelected))]
+    [NotifyPropertyChangedFor(nameof(CanScriptSelected), nameof(CanScriptModule), nameof(CanScriptTable))]
     private ExplorerItemViewModel? _selected;
 
-    /// <summary>Enables the "Script as" menu items only for views, procedures, functions and triggers.</summary>
-    public bool CanScriptSelected => Selected?.Node?.IsProgrammable == true;
+    /// <summary>Any "Script as" item applies (tables and programmable objects).</summary>
+    public bool CanScriptSelected => Selected?.Node?.IsScriptable == true;
+
+    /// <summary>ALTER / CREATE OR ALTER: views, procedures, functions, triggers.</summary>
+    public bool CanScriptModule => Selected?.Node?.IsProgrammable == true;
+
+    /// <summary>SELECT / INSERT / UPDATE / DELETE templates: tables.</summary>
+    public bool CanScriptTable => Selected?.Node?.Kind == ExplorerNodeKind.Table;
+
+    /// <summary>"New …" scripts for the selected node (shown at the top of the context menu).</summary>
+    public IReadOnlyList<ObjectTemplate> NewObjectTemplates =>
+        Selected is { IsPlaceholder: false } item
+            ? item.Context.Provider.Explorer.GetNewObjectTemplates(item.Context.Connection, item.Node)
+            : [];
+
+    /// <summary>
+    /// Opens a template in a new query tab. It connects to the template's own database when it names one
+    /// (master for CREATE/DROP DATABASE), otherwise to the selected node's database. Nothing runs until F5.
+    /// </summary>
+    [RelayCommand]
+    private void NewFromTemplate(ObjectTemplate? template)
+    {
+        if (template is null || Selected is not { IsPlaceholder: false } item)
+        {
+            return;
+        }
+
+        var database = template.Database ?? item.Node?.Database;
+        ScriptRequested?.Invoke(this, new ScriptRequest(item.Context.Connection.Profile.Id, database, template.Script));
+    }
 
     /// <summary>The shell opens a new query tab for these.</summary>
     public event EventHandler<ScriptRequest>? ScriptRequested;
@@ -91,8 +119,14 @@ public sealed partial class ExplorerViewModel : ObservableObject
 
     // ---------- Script as … (views, procedures, functions, triggers) ----------
 
+    /// <summary>Alt+Enter: the most useful script for the object — ALTER for code, CREATE for tables.</summary>
     [RelayCommand]
-    private Task ScriptAlterAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.Alter);
+    private Task ScriptAlterAsync(ExplorerItemViewModel? item)
+    {
+        item ??= Selected;
+        var action = item?.Node?.Kind == ExplorerNodeKind.Table ? ScriptAction.Create : ScriptAction.Alter;
+        return ScriptAsync(item, action);
+    }
 
     [RelayCommand]
     private Task ScriptCreateOrAlterAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.CreateOrAlter);
@@ -103,9 +137,21 @@ public sealed partial class ExplorerViewModel : ObservableObject
     [RelayCommand]
     private Task ScriptDropAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.Drop);
 
+    [RelayCommand]
+    private Task ScriptSelectAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.Select);
+
+    [RelayCommand]
+    private Task ScriptInsertAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.Insert);
+
+    [RelayCommand]
+    private Task ScriptUpdateAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.Update);
+
+    [RelayCommand]
+    private Task ScriptDeleteAsync(ExplorerItemViewModel? item) => ScriptAsync(item ?? Selected, ScriptAction.Delete);
+
     private async Task ScriptAsync(ExplorerItemViewModel? item, ScriptAction action)
     {
-        if (item?.Node is not { IsProgrammable: true } node)
+        if (item?.Node is not { } node || !node.Supports(action))
         {
             return;
         }

@@ -91,16 +91,37 @@ internal sealed class SqlServerObjectExplorer : IObjectExplorerProvider
         };
     }
 
+    public IReadOnlyList<ObjectTemplate> GetNewObjectTemplates(IServerConnection connection, ExplorerNode? node) =>
+        SqlObjectTemplates.For(node, connection.Server.IsAzureSqlDatabase);
+
     public async Task<string> ScriptObjectAsync(IServerConnection connection, ExplorerNode node, ScriptAction action, CancellationToken cancellationToken)
     {
-        if (!node.IsProgrammable || node.Schema is null || node.Database is null)
+        if (!node.Supports(action) || node.Schema is null || node.Database is null)
         {
-            throw new ArgumentException($"{node.Kind} objects can't be scripted.", nameof(node));
+            throw new ArgumentException($"Script as {action} isn't available for {node.Kind} objects.", nameof(node));
         }
 
         if (action == ScriptAction.Drop)
         {
             return SqlModuleScripter.ScriptDrop(node);
+        }
+
+        if (node.Kind == ExplorerNodeKind.Table)
+        {
+            var table = await ReadTableAsync((SqlServerConnection)connection, node, cancellationToken).ConfigureAwait(false);
+            if (table is null)
+            {
+                return $"-- {node.QualifiedName} was not found in [{node.Database}]. It may have been dropped or renamed; refresh the explorer.\r\n";
+            }
+
+            return action switch
+            {
+                ScriptAction.Create => TableScripter.ScriptCreate(table),
+                ScriptAction.Select => TableScripter.ScriptSelect(table),
+                ScriptAction.Insert => TableScripter.ScriptInsert(table),
+                ScriptAction.Update => TableScripter.ScriptUpdate(table),
+                _ => TableScripter.ScriptDelete(table),
+            };
         }
 
         const string sql = """
@@ -131,6 +152,158 @@ internal sealed class SqlServerObjectExplorer : IObjectExplorerProvider
         }
 
         return SqlModuleScripter.Script(reader.GetString(0), action, reader.GetBoolean(1), reader.GetBoolean(2));
+    }
+
+    /// <summary>
+    /// Reads everything CREATE TABLE needs in one round trip (five result sets).
+    /// Returns null if the table no longer exists.
+    /// </summary>
+    private static async Task<TableDefinition?> ReadTableAsync(SqlServerConnection server, ExplorerNode node, CancellationToken cancellationToken)
+    {
+        const string sql = """
+            DECLARE @id int = OBJECT_ID(@name);
+
+            SELECT t.uses_ansi_nulls FROM sys.tables AS t WHERE t.object_id = @id;
+
+            SELECT c.name, ty.name, ty.is_user_defined, SCHEMA_NAME(ty.schema_id), c.max_length, c.precision, c.scale,
+                   c.is_nullable, c.is_identity,
+                   CAST(ic.seed_value AS nvarchar(50)), CAST(ic.increment_value AS nvarchar(50)),
+                   cc.definition, ISNULL(cc.is_persisted, 0),
+                   dc.name, dc.definition,
+                   CASE WHEN c.collation_name <> CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS sysname) THEN c.collation_name END,
+                   c.is_rowguidcol
+            FROM sys.columns AS c
+            JOIN sys.types AS ty ON ty.user_type_id = c.user_type_id
+            LEFT JOIN sys.identity_columns AS ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+            LEFT JOIN sys.computed_columns AS cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
+            LEFT JOIN sys.default_constraints AS dc ON dc.object_id = c.default_object_id
+            WHERE c.object_id = @id
+            ORDER BY c.column_id;
+
+            SELECT i.index_id, i.name, i.type, i.is_primary_key, i.is_unique_constraint, i.is_unique, i.filter_definition,
+                   c.name, ic.is_descending_key, ic.is_included_column
+            FROM sys.indexes AS i
+            JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+            JOIN sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+            WHERE i.object_id = @id AND i.type IN (1, 2) AND i.is_hypothetical = 0
+            ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal, ic.index_column_id;
+
+            SELECT cc.name, cc.definition
+            FROM sys.check_constraints AS cc
+            WHERE cc.parent_object_id = @id
+            ORDER BY cc.name;
+
+            SELECT fk.object_id, fk.name, SCHEMA_NAME(rt.schema_id), rt.name, pc.name, rc.name,
+                   fk.delete_referential_action_desc, fk.update_referential_action_desc
+            FROM sys.foreign_keys AS fk
+            JOIN sys.objects AS rt ON rt.object_id = fk.referenced_object_id
+            JOIN sys.foreign_key_columns AS fkc ON fkc.constraint_object_id = fk.object_id
+            JOIN sys.columns AS pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+            JOIN sys.columns AS rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
+            WHERE fk.parent_object_id = @id
+            ORDER BY fk.name, fkc.constraint_column_id;
+            """;
+
+        await using var connection = await server.OpenPooledAsync(node.Database, cancellationToken).ConfigureAwait(false);
+        await using var command = new SqlCommand(sql, connection) { CommandTimeout = CatalogTimeoutSeconds };
+        command.Parameters.Add(new SqlParameter("@name", System.Data.SqlDbType.NVarChar, 600)
+        {
+            Value = $"{Quote(node.Schema!)}.{Quote(node.Name)}",
+        });
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        // 1. Table
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        bool usesAnsiNulls = reader.GetBoolean(0);
+
+        // 2. Columns
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        var columns = new List<TableColumn>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var typeName = reader.GetString(1);
+            var type = reader.GetBoolean(2)
+                ? $"{Quote(reader.GetString(3))}.{Quote(typeName)}" // alias type: size is part of the type
+                : TableScripter.FormatType(typeName, reader.GetInt16(4), reader.GetByte(5), reader.GetByte(6));
+
+            columns.Add(new TableColumn(
+                Name: reader.GetString(0),
+                Type: type,
+                IsNullable: reader.GetBoolean(7),
+                IsIdentity: reader.GetBoolean(8),
+                IdentitySeed: reader.IsDBNull(9) ? "1" : reader.GetString(9),
+                IdentityIncrement: reader.IsDBNull(10) ? "1" : reader.GetString(10),
+                ComputedDefinition: reader.IsDBNull(11) ? null : reader.GetString(11),
+                IsPersisted: reader.GetBoolean(12),
+                DefaultName: reader.IsDBNull(13) ? null : reader.GetString(13),
+                DefaultDefinition: reader.IsDBNull(14) ? null : reader.GetString(14),
+                Collation: reader.IsDBNull(15) ? null : reader.GetString(15),
+                IsRowGuid: reader.GetBoolean(16)));
+        }
+
+        // 3. Indexes (one row per index column)
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        var indexes = new List<TableIndex>();
+        int currentIndexId = -1;
+        List<IndexColumn>? indexColumns = null;
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            int indexId = reader.GetInt32(0);
+            if (indexId != currentIndexId)
+            {
+                currentIndexId = indexId;
+                indexColumns = [];
+                indexes.Add(new TableIndex(
+                    Name: reader.GetString(1),
+                    IsClustered: reader.GetByte(2) == 1,
+                    IsPrimaryKey: reader.GetBoolean(3),
+                    IsUniqueConstraint: reader.GetBoolean(4),
+                    IsUnique: reader.GetBoolean(5),
+                    Filter: reader.IsDBNull(6) ? null : reader.GetString(6),
+                    Columns: indexColumns));
+            }
+
+            indexColumns!.Add(new IndexColumn(reader.GetString(7), Descending: reader.GetBoolean(8), Included: reader.GetBoolean(9)));
+        }
+
+        // 4. Check constraints
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        var checks = new List<CheckConstraint>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            checks.Add(new CheckConstraint(reader.GetString(0), reader.GetString(1)));
+        }
+
+        // 5. Foreign keys (one row per key column)
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        var foreignKeys = new List<ForeignKey>();
+        int currentFkId = -1;
+        List<ForeignKeyColumn>? fkColumns = null;
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            int fkId = reader.GetInt32(0);
+            if (fkId != currentFkId)
+            {
+                currentFkId = fkId;
+                fkColumns = [];
+                foreignKeys.Add(new ForeignKey(
+                    Name: reader.GetString(1),
+                    ReferencedSchema: reader.GetString(2),
+                    ReferencedTable: reader.GetString(3),
+                    Columns: fkColumns,
+                    OnDelete: reader.GetString(6),
+                    OnUpdate: reader.GetString(7)));
+            }
+
+            fkColumns!.Add(new ForeignKeyColumn(reader.GetString(4), reader.GetString(5)));
+        }
+
+        return new TableDefinition(node.Schema!, node.Name, usesAnsiNulls, columns, indexes, checks, foreignKeys);
     }
 
     internal static string Quote(string identifier) => "[" + identifier.Replace("]", "]]") + "]";
@@ -273,7 +446,7 @@ internal sealed class SqlServerObjectExplorer : IObjectExplorerProvider
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            var type = FormatType(reader.GetString(1), reader.GetInt16(2), reader.GetByte(3), reader.GetByte(4));
+            var type = TableScripter.FormatType(reader.GetString(1), reader.GetInt16(2), reader.GetByte(3), reader.GetByte(4));
             var details = new List<string>(4);
             if (reader.GetBoolean(7)) details.Add("PK");
             details.Add(type);
@@ -291,15 +464,4 @@ internal sealed class SqlServerObjectExplorer : IObjectExplorerProvider
 
         return result;
     }
-
-    internal static string FormatType(string type, short maxLength, byte precision, byte scale) => type switch
-    {
-        "varchar" or "char" or "varbinary" or "binary" =>
-            $"{type}({(maxLength == -1 ? "max" : maxLength.ToString())})",
-        "nvarchar" or "nchar" =>
-            $"{type}({(maxLength == -1 ? "max" : (maxLength / 2).ToString())})",
-        "decimal" or "numeric" => $"{type}({precision},{scale})",
-        "datetime2" or "time" or "datetimeoffset" => $"{type}({scale})",
-        _ => type,
-    };
 }

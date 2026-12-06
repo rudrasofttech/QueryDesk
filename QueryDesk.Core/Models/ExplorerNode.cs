@@ -12,14 +12,24 @@ public enum ExplorerNodeKind
     Column,
 }
 
-/// <summary>What to generate for a programmable object (view, procedure, function, trigger).</summary>
+/// <summary>What to script for an object. ALTER / CREATE OR ALTER apply to programmable objects; SELECT/INSERT/UPDATE/DELETE to tables.</summary>
 public enum ScriptAction
 {
     Alter,
     CreateOrAlter,
     Create,
     Drop,
+    Select,
+    Insert,
+    Update,
+    Delete,
 }
+
+/// <summary>A script offered at the top of the Object Explorer context menu ("New Stored Procedure…", "Delete Database…").</summary>
+/// <param name="Title">Menu text.</param>
+/// <param name="Script">The script opened in a new query tab. Never executed automatically.</param>
+/// <param name="Database">Database the tab connects to; null = the clicked node's database. "master" for CREATE/DROP DATABASE.</param>
+public sealed record ObjectTemplate(string Title, string Script, string? Database = null);
 
 public enum ExplorerFolder
 {
@@ -60,4 +70,15 @@ public sealed record ExplorerNode(ExplorerNodeKind Kind, string Name)
     /// <summary>Objects whose source code can be scripted and altered.</summary>
     public bool IsProgrammable => Kind is ExplorerNodeKind.View or ExplorerNodeKind.StoredProcedure
         or ExplorerNodeKind.Function or ExplorerNodeKind.Trigger;
+
+    /// <summary>Objects that support "Script as …": programmable objects and tables.</summary>
+    public bool IsScriptable => IsProgrammable || Kind == ExplorerNodeKind.Table;
+
+    /// <summary>Whether <paramref name="action"/> makes sense for this object.</summary>
+    public bool Supports(ScriptAction action) => action switch
+    {
+        ScriptAction.Alter or ScriptAction.CreateOrAlter => IsProgrammable,
+        ScriptAction.Create or ScriptAction.Drop => IsScriptable,
+        _ => Kind == ExplorerNodeKind.Table,
+    };
 }
