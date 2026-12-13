@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICSharpCode.AvalonEdit.Document;
@@ -8,6 +9,7 @@ using QueryDesk.Core.Export;
 using QueryDesk.Core.Models;
 using QueryDesk.Core.Providers;
 using QueryDesk.Core.Services;
+using QueryDesk.Core.Storage;
 using QueryDesk.Services;
 
 namespace QueryDesk.ViewModels;
@@ -20,23 +22,79 @@ public sealed class QueryDocumentFactory
     private readonly IDialogService _dialogs;
     private readonly IUiDispatcher _ui;
     private readonly EditorPreferences _editor;
-    private int _untitledCounter;
+    private readonly ScratchFiles _scratchFiles;
 
-    public QueryDocumentFactory(ConnectionService connections, SettingsService settings, IDialogService dialogs, IUiDispatcher ui, EditorPreferences editor)
+    public QueryDocumentFactory(
+        ConnectionService connections,
+        SettingsService settings,
+        IDialogService dialogs,
+        IUiDispatcher ui,
+        EditorPreferences editor,
+        ScratchFiles scratchFiles)
     {
         _connections = connections;
         _settings = settings;
         _dialogs = dialogs;
         _ui = ui;
         _editor = editor;
+        _scratchFiles = scratchFiles;
+    }
+
+    public async Task<QueryDocumentViewModel> CreateTemporaryAsync(
+        string? text = null,
+        Guid? connectionId = null,
+        string? database = null,
+        CancellationToken cancellationToken = default)
+    {
+        var filePath = await _scratchFiles.CreateNextFreeAsync(cancellationToken);
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var initialText = text ?? "";
+        if (initialText.Length > 0)
+        {
+            await TextFile.WriteAtomicAsync(filePath, initialText, encoding, cancellationToken);
+        }
+
+        return new QueryDocumentViewModel(
+            _connections,
+            _settings,
+            _dialogs,
+            _ui,
+            _editor,
+            Path.GetFileName(filePath),
+            initialText,
+            filePath,
+            encoding,
+            connectionId,
+            database,
+            isTemporary: true,
+            startDirty: false);
     }
 
     /// <param name="startDirty">True for text restored from workspace.json that was never saved to its file.</param>
     public QueryDocumentViewModel Create(
-        string? text = null, string? filePath = null, Encoding? encoding = null, Guid? connectionId = null, string? database = null, bool startDirty = false)
+        string? text = null,
+        string? filePath = null,
+        Encoding? encoding = null,
+        Guid? connectionId = null,
+        string? database = null,
+        bool isTemporary = false,
+        bool startDirty = false)
     {
-        var title = filePath is null ? $"Query {++_untitledCounter}" : Path.GetFileName(filePath);
-        return new QueryDocumentViewModel(_connections, _settings, _dialogs, _ui, _editor, title, text, filePath, encoding, connectionId, database, startDirty);
+        var title = filePath is null ? "Query" : Path.GetFileName(filePath);
+        return new QueryDocumentViewModel(
+            _connections,
+            _settings,
+            _dialogs,
+            _ui,
+            _editor,
+            title,
+            text,
+            filePath,
+            encoding,
+            connectionId,
+            database,
+            isTemporary,
+            startDirty);
     }
 }
 
@@ -48,15 +106,21 @@ public sealed class QueryDocumentFactory
 /// </summary>
 public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDisposable
 {
+    private static readonly TimeSpan AutosaveDelay = TimeSpan.FromSeconds(1);
+
     private readonly ConnectionService _connections;
     private readonly SettingsService _settings;
     private readonly IDialogService _dialogs;
     private readonly string _untitledName;
+    private readonly DispatcherTimer? _autosaveTimer;
     private Encoding _encoding;
     private IQuerySession? _session;
     private CancellationTokenSource? _executionCts;
     private bool _syncingDatabase;
     private bool _hasUnsavedRestoredText;
+    private bool _hasPendingAutosave;
+    private bool _autosaving;
+    private string? _lastKnownContentHash;
 
     public QueryDocumentViewModel(
         ConnectionService connections,
@@ -70,6 +134,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         Encoding? encoding,
         Guid? connectionId,
         string? database,
+        bool isTemporary,
         bool startDirty = false)
     {
         _connections = connections;
@@ -78,10 +143,10 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         _untitledName = untitledName;
         _encoding = encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         Editor = editor;
+        IsTemporary = isTemporary;
 
-        // Dirty = edited since load/save (undo stack), or restored text that was never written to disk.
-        // The second part needs its own flag: undoing back to the restored text must not look "saved".
         Document = new TextDocument(text ?? "");
+        _lastKnownContentHash = TextFile.HashText(Document.Text);
         Document.UndoStack.ClearAll();
         Document.UndoStack.MarkAsOriginalFile();
         _hasUnsavedRestoredText = startDirty;
@@ -92,6 +157,16 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
                 IsDirty = _hasUnsavedRestoredText || !Document.UndoStack.IsOriginalFile;
             }
         };
+        Document.Changed += OnDocumentChanged;
+
+        if (IsTemporary)
+        {
+            _autosaveTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = AutosaveDelay,
+            };
+            _autosaveTimer.Tick += OnAutosaveTick;
+        }
 
         Results = new ResultsViewModel(
             ui,
@@ -100,7 +175,6 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             () => _settings.Current.MaxCellDisplayLength,
             line => NavigateToLineRequested?.Invoke(this, line));
 
-        // Order matters: setting ConnectionId resets Database to the profile default.
         FilePath = filePath;
         IsDirty = startDirty;
         ConnectionId = connectionId is { } id && connections.Find(id) is not null ? id : null;
@@ -127,17 +201,14 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
 
     public ObservableCollection<string> Databases { get; } = [];
 
-    /// <summary>Raised to move the caret (e.g. double-click on an error message).</summary>
     public event EventHandler<int>? NavigateToLineRequested;
 
     public event EventHandler? Saved;
 
-    // Selection/caret are pushed in by the view (AvalonEdit selection is not bindable).
     public int SelectionStart { get; set; }
 
     public int SelectionLength { get; set; }
 
-    /// <summary>Caret and scroll position, kept here because tabs share one editor control.</summary>
     public (int Caret, double VerticalOffset, double HorizontalOffset) ViewState { get; set; }
 
     [ObservableProperty]
@@ -153,6 +224,10 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
     private bool _isDirty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title))]
+    private bool _isTemporary;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Profile), nameof(ConnectionLabel), nameof(LanguageId))]
@@ -192,7 +267,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     [ObservableProperty]
     private bool _isLoadingDatabases;
 
-    public string Title => (FilePath is null ? _untitledName : Path.GetFileName(FilePath)) + (IsDirty ? " ●" : "");
+    public string Title => (FilePath is null ? _untitledName : Path.GetFileName(FilePath)) + (!IsTemporary && IsDirty ? " ●" : "");
 
     public string ToolTip => FilePath ?? _untitledName;
 
@@ -205,7 +280,11 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
 
     public string LanguageId => Profile is { } p && _connections.Providers.TryGet(p.ProviderId, out var provider) ? provider.LanguageId : "tsql";
 
-    public bool IsUntitledAndEmpty => FilePath is null && Document.TextLength == 0;
+    public bool IsTemporaryAndEmpty => IsTemporary && Document.TextLength == 0;
+
+    public string? LastKnownContentHash => _lastKnownContentHash;
+
+    public bool HasPendingAutosave => _hasPendingAutosave;
 
     partial void OnConnectionIdChanged(Guid? value)
     {
@@ -229,6 +308,86 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         }
 
         _ = ChangeSessionDatabaseAsync(value);
+    }
+
+    private void OnDocumentChanged(object? sender, DocumentChangeEventArgs e)
+    {
+        if (!IsTemporary)
+        {
+            return;
+        }
+
+        _hasPendingAutosave = true;
+        if (_autosaveTimer is not null)
+        {
+            _autosaveTimer.Stop();
+            _autosaveTimer.Start();
+        }
+    }
+
+    private async void OnAutosaveTick(object? sender, EventArgs e)
+    {
+        _autosaveTimer?.Stop();
+        try
+        {
+            await AutosaveTemporaryAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ExecutionStatus = $"Autosave paused: {ex.Message}";
+        }
+    }
+
+    public async Task FlushPendingAutosaveAsync()
+    {
+        if (!IsTemporary)
+        {
+            return;
+        }
+
+        _autosaveTimer?.Stop();
+        if (_hasPendingAutosave)
+        {
+            await AutosaveTemporaryAsync();
+        }
+    }
+
+    private async Task AutosaveTemporaryAsync()
+    {
+        if (!IsTemporary || FilePath is null || _autosaving)
+        {
+            return;
+        }
+
+        var currentHash = TextFile.HashText(Document.Text);
+        if (string.Equals(currentHash, _lastKnownContentHash, StringComparison.Ordinal))
+        {
+            _hasPendingAutosave = false;
+            return;
+        }
+
+        var diskHash = await TextFile.TryHashFileAsync(FilePath);
+        if (_lastKnownContentHash is not null &&
+            diskHash is not null &&
+            !string.Equals(diskHash, _lastKnownContentHash, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _autosaving = true;
+        try
+        {
+            await TextFile.WriteAtomicAsync(FilePath, Document.Text, _encoding);
+            _lastKnownContentHash = currentHash;
+            _hasPendingAutosave = false;
+            _hasUnsavedRestoredText = false;
+            Document.UndoStack.MarkAsOriginalFile();
+            IsDirty = false;
+        }
+        finally
+        {
+            _autosaving = false;
+        }
     }
 
     private async Task ChangeSessionDatabaseAsync(string database)
@@ -443,19 +602,48 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     /// <returns>False if the user cancelled the Save As dialog.</returns>
     public async Task<bool> SaveAsync(bool saveAs = false)
     {
+        var promote = IsTemporary && !saveAs;
+        var shouldSaveAs = saveAs || promote;
+        var oldPath = FilePath;
         var path = FilePath;
-        if (path is null || saveAs)
+
+        if (path is null || shouldSaveAs)
         {
-            path = _dialogs.PickSaveLocation("Save script", (FilePath is null ? _untitledName : Path.GetFileName(FilePath)) + (FilePath is null ? ".sql" : ""), DialogService.SqlFilter);
+            path = _dialogs.PickSaveLocation(
+                "Save script",
+                (FilePath is null ? _untitledName : Path.GetFileName(FilePath)) + (FilePath is null ? ".sql" : ""),
+                DialogService.SqlFilter);
             if (path is null)
             {
                 return false;
             }
         }
 
-        await File.WriteAllTextAsync(path, Document.Text, _encoding);
+        await TextFile.WriteAtomicAsync(path, Document.Text, _encoding);
+        _lastKnownContentHash = TextFile.HashText(Document.Text);
+
+        if (IsTemporary)
+        {
+            if (oldPath is not null && !string.Equals(Path.GetFullPath(oldPath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    File.Delete(oldPath);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+
+            IsTemporary = false;
+        }
+
         FilePath = path;
         _hasUnsavedRestoredText = false;
+        _hasPendingAutosave = false;
         Document.UndoStack.MarkAsOriginalFile();
         IsDirty = false;
         Saved?.Invoke(this, EventArgs.Empty);
@@ -464,9 +652,8 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
 
     public static async Task<(string Text, Encoding Encoding)> ReadFileAsync(string path)
     {
-        using var reader = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
-        var text = await reader.ReadToEndAsync();
-        return (text, reader.CurrentEncoding);
+        var read = await TextFile.ReadAsync(path);
+        return (read.Text, read.Encoding);
     }
 
     // ---------- Lifetime ----------
@@ -499,7 +686,6 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             }
             catch (Exception)
             {
-                // Closing a dead connection can throw; nothing useful to report.
             }
         }
     }
@@ -507,6 +693,13 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     public async ValueTask DisposeAsync()
     {
         _connections.ConnectionStateChanged -= OnConnectionStateChanged;
+        Document.Changed -= OnDocumentChanged;
+        if (_autosaveTimer is not null)
+        {
+            _autosaveTimer.Stop();
+            _autosaveTimer.Tick -= OnAutosaveTick;
+        }
+
         _executionCts?.Cancel();
         Results.Begin(0);
         await CloseSessionAsync();

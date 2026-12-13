@@ -102,6 +102,11 @@ public partial class App : Application
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();
 
+        services.AddSingleton<ScratchFiles>(sp =>
+            new ScratchFiles(
+                sp.GetRequiredService<AppPaths>(),
+                () => sp.GetRequiredService<SettingsService>().Current.ScratchFolder));
+
         return services.BuildServiceProvider();
     }
 

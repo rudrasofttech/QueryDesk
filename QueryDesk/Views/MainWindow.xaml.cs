@@ -31,6 +31,13 @@ public partial class MainWindow : Window
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         SourceInitialized += (_, _) => _theme.ApplyTitleBar(this);
         _theme.ThemeChanged += (_, _) => _theme.ApplyTitleBar(this);
+        Loaded += OnLoaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        Loaded -= OnLoaded;
+        _viewModel.StartBackgroundScratchCleanup();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

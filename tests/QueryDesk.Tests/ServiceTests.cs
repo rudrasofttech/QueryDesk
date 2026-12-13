@@ -87,12 +87,13 @@ public class SettingsServiceTests
     {
         using var dir = new TempDirectory();
         var path = dir.File("settings.json");
-        await File.WriteAllTextAsync(path, "{ \"editorFontSize\": 400, \"maxRowsPerResultSet\": -5 }");
+        await File.WriteAllTextAsync(path, "{ \"editorFontSize\": 400, \"maxRowsPerResultSet\": -5, \"scratchRetentionDays\": 999999 }");
         var service = new SettingsService(new JsonFileStore<AppSettings>(path, QueryDeskJson.Settings));
 
         Assert.Null(await service.LoadAsync());
         Assert.Equal(48d, service.Current.EditorFontSize);
         Assert.Equal(0, service.Current.MaxRowsPerResultSet);
+        Assert.Equal(3650, service.Current.ScratchRetentionDays);
     }
 
     [Fact]

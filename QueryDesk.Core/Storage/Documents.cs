@@ -40,6 +40,24 @@ public sealed class AppSettings
     public int MaxCellDisplayLength { get; set; } = 500;
 
     public bool RestoreWorkspace { get; set; } = true;
+
+    /// <summary>
+    /// Optional scratch folder override. Null/empty uses the default:
+    /// %USERPROFILE%\QueryDesk\Scratch.
+    /// </summary>
+    public string? ScratchFolder { get; set; }
+
+    /// <summary>
+    /// Retention in days for scratch .sql cleanup.
+    /// 0 = never delete.
+    /// </summary>
+    public int ScratchRetentionDays { get; set; } = 30;
+
+    /// <summary>
+    /// Writes AI context files under &lt;scratch&gt;\.querydesk when enabled.
+    /// Off by default.
+    /// </summary>
+    public bool AiContextFiles { get; set; }
 }
 
 /// <summary>connections.json</summary>
@@ -53,7 +71,7 @@ public sealed class ConnectionsDocument
 /// <summary>workspace.json — open tabs and layout, restored on startup (VS Code-style hot exit).</summary>
 public sealed class WorkspaceState
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     public List<WorkspaceTab> Tabs { get; set; } = [];
 
@@ -76,7 +94,12 @@ public sealed class WorkspaceTab
 
     public string? Title { get; set; }
 
-    /// <summary>Unsaved editor text (untitled tabs, or files with pending edits).</summary>
+    public bool IsTemporary { get; set; }
+
+    /// <summary>
+    /// Unsaved editor text for permanent tabs with pending edits.
+    /// Temporary tabs persist through their backing file.
+    /// </summary>
     public string? UnsavedText { get; set; }
 
     public Guid? ConnectionId { get; set; }

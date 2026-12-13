@@ -145,7 +145,18 @@
                     <TabControl.ItemTemplate>
                         <DataTemplate DataType="vm:QueryDocumentViewModel">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontStyle" Value="Normal" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsTemporary}" Value="True">
+                                                    <Setter Property="FontStyle" Value="Italic" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                                 <TextBlock Text="&#xE768;" Style="{StaticResource QD.Icon}" FontSize="9" Margin="6,0,0,0"
                                            Foreground="{DynamicResource QD.Brush.Success}"
                                            Visibility="{Binding IsExecuting, Converter={StaticResource BoolToVisibility}}" />

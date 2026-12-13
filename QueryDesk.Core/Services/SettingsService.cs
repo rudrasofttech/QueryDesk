@@ -51,6 +51,7 @@ public sealed class SettingsService
         s.MaxRowsPerResultSet = Math.Max(0, s.MaxRowsPerResultSet);
         s.MaxCellDisplayLength = Math.Clamp(s.MaxCellDisplayLength, 16, 100_000);
         s.CommandTimeoutSeconds = Math.Max(0, s.CommandTimeoutSeconds);
+        s.ScratchRetentionDays = Math.Clamp(s.ScratchRetentionDays, 0, 3650);
         if (string.IsNullOrWhiteSpace(s.EditorFontFamily))
         {
             s.EditorFontFamily = new AppSettings().EditorFontFamily;

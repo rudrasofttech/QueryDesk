@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using QueryDesk.Core.Models;
@@ -19,16 +20,19 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly SettingsService _settings;
     private readonly JsonFileStore<WorkspaceState> _workspaceStore;
     private readonly QueryDocumentFactory _documents;
+    private readonly ScratchFiles _scratchFiles;
     private readonly IDialogService _dialogs;
     private readonly ThemeService _theme;
     private readonly EditorPreferences _editorPreferences;
     private IReadOnlyList<QuickPickItem>? _paletteItems;
+    private bool _scratchCleanupStarted;
 
     public MainViewModel(
         ConnectionService connections,
         SettingsService settings,
         JsonFileStore<WorkspaceState> workspaceStore,
         QueryDocumentFactory documents,
+        ScratchFiles scratchFiles,
         ConnectionsViewModel connectionsPanel,
         ExplorerViewModel explorer,
         QuickPickViewModel quickPick,
@@ -40,6 +44,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings = settings;
         _workspaceStore = workspaceStore;
         _documents = documents;
+        _scratchFiles = scratchFiles;
         _dialogs = dialogs;
         _theme = theme;
         _editorPreferences = editorPreferences;
@@ -47,8 +52,8 @@ public sealed partial class MainViewModel : ObservableObject
         Explorer = explorer;
         QuickPick = quickPick;
 
-        Explorer.ScriptRequested += (_, request) => OpenScript(request.Script, request.ConnectionId, request.Database);
-        Connections.NewQueryRequested += (_, id) => OpenScript("", id, null);
+        Explorer.ScriptRequested += (_, request) => _ = OpenScriptAsync(request.Script, request.ConnectionId, request.Database);
+        Connections.NewQueryRequested += (_, id) => _ = OpenScriptAsync("", id, null);
         _settings.Changed += (_, _) => ApplySettings();
         _connections.ConnectionStateChanged += (_, _) => OnPropertyChanged(nameof(ConnectionStatus));
         Documents.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasDocuments));
@@ -80,11 +85,16 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsDarkTheme => _theme.IsDark;
 
-    // ---------- Startup / shutdown ----------
+    partial void OnActiveDocumentChanged(QueryDocumentViewModel? oldValue, QueryDocumentViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            _ = FlushAutosaveAsync(oldValue);
+        }
+    }
 
     public async Task InitializeAsync(string[] args)
     {
-        // Three tiny JSON files, read concurrently. No database work happens at startup.
         var settingsTask = _settings.LoadAsync();
         var connectionsTask = _connections.LoadAsync();
         var workspaceTask = _workspaceStore.LoadAsync();
@@ -109,8 +119,21 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (Documents.Count == 0)
         {
-            NewQuery();
+            await NewQuery();
         }
+    }
+
+    public void StartBackgroundScratchCleanup()
+    {
+        if (_scratchCleanupStarted)
+        {
+            return;
+        }
+
+        _scratchCleanupStarted = true;
+        var openPaths = Documents.Select(d => d.FilePath).ToArray();
+        var retentionDays = _settings.Current.ScratchRetentionDays;
+        _ = Task.Run(() => _scratchFiles.CleanupAsync(openPaths, retentionDays));
     }
 
     private async Task RestoreTabsAsync(WorkspaceState state)
@@ -119,32 +142,28 @@ public sealed partial class MainViewModel : ObservableObject
         {
             try
             {
-                QueryDocumentViewModel document;
-                if (tab.FilePath is { } path && tab.UnsavedText is null && File.Exists(path))
-                {
-                    var (text, encoding) = await QueryDocumentViewModel.ReadFileAsync(path);
-                    document = _documents.Create(text, path, encoding, tab.ConnectionId, tab.Database);
-                }
-                else if (tab.UnsavedText is not null || tab.FilePath is null)
-                {
-                    document = _documents.Create(
-                        tab.UnsavedText,
-                        tab.FilePath is { } p && File.Exists(p) ? p : null,
-                        encoding: null,
-                        tab.ConnectionId,
-                        tab.Database,
-                        startDirty: tab.UnsavedText is not null);
-                }
-                else
-                {
-                    continue; // file was deleted and had no pending edits
-                }
+                var fileExists = tab.FilePath is { } p && File.Exists(p);
+                var action = WorkspaceMigration.Decide(state.Version, tab, fileExists);
 
-                AddDocument(document, activate: false);
+                QueryDocumentViewModel? document = action switch
+                {
+                    WorkspaceRestoreAction.OpenPermanentFromDisk => await CreatePermanentFromDiskAsync(tab),
+                    WorkspaceRestoreAction.OpenPermanentWithUnsavedText => await CreatePermanentWithUnsavedTextAsync(tab),
+                    WorkspaceRestoreAction.OpenTemporaryFromDisk => await CreateTemporaryFromDiskAsync(tab),
+                    WorkspaceRestoreAction.MigrateUntitledToTemporary => await CreateMigratedTemporaryAsync(tab),
+                    _ => null,
+                };
+
+                if (document is not null)
+                {
+                    AddDocument(document, activate: false);
+                }
             }
             catch (IOException)
             {
-                // Skip tabs whose file can no longer be read.
+            }
+            catch (UnauthorizedAccessException)
+            {
             }
         }
 
@@ -154,17 +173,23 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Hot exit: unsaved text is stored in workspace.json, so closing never prompts.</summary>
     public async Task ShutdownAsync()
     {
+        foreach (var document in Documents)
+        {
+            await document.FlushPendingAutosaveAsync();
+        }
+
         Layout.Tabs = Documents.Select(d => new WorkspaceTab
         {
             FilePath = d.FilePath,
-            UnsavedText = d.IsDirty || d.FilePath is null ? (d.Document.TextLength > 0 || d.FilePath is not null ? d.Document.Text : null) : null,
+            IsTemporary = d.IsTemporary,
+            UnsavedText = !d.IsTemporary && d.IsDirty ? (d.Document.TextLength > 0 || d.FilePath is not null ? d.Document.Text : null) : null,
             ConnectionId = d.ConnectionId,
             Database = d.Database,
         }).Where(t => t.FilePath is not null || t.UnsavedText is not null).ToList();
 
+        Layout.Version = 2;
         Layout.ActiveTabIndex = ActiveDocument is null ? 0 : Math.Max(0, Documents.IndexOf(ActiveDocument));
         Layout.ResultsVisible = ResultsVisible;
 
@@ -174,7 +199,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (IOException)
         {
-            // Nothing sensible to do while exiting.
         }
 
         foreach (var document in Documents)
@@ -191,8 +215,6 @@ public sealed partial class MainViewModel : ObservableObject
         _editorPreferences.Apply(_settings.Current);
         OnPropertyChanged(nameof(IsDarkTheme));
     }
-
-    // ---------- Documents ----------
 
     private void AddDocument(QueryDocumentViewModel document, bool activate = true)
     {
@@ -212,10 +234,13 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Opens a new tab with <paramref name="script"/>, bound to a connection and database.</summary>
-    public void OpenScript(string script, Guid? connectionId, string? database)
+    /// <summary>Opens a temporary tab backed by a scratch file.</summary>
+    public async Task OpenScriptAsync(string script, Guid? connectionId, string? database)
     {
-        var document = _documents.Create(script, connectionId: connectionId ?? DefaultConnectionId(), database: database);
+        var document = await _documents.CreateTemporaryAsync(
+            script,
+            connectionId: connectionId ?? DefaultConnectionId(),
+            database: database);
         AddDocument(document);
     }
 
@@ -227,8 +252,11 @@ public sealed partial class MainViewModel : ObservableObject
         ?? Connections.Selected?.Id;
 
     [RelayCommand]
-    private void NewQuery() =>
-        OpenScript("", DefaultConnectionId(), ActiveDocument?.ConnectionId is not null ? ActiveDocument.Database : Explorer.SelectedDatabase);
+    private Task NewQuery() =>
+        OpenScriptAsync(
+            "",
+            DefaultConnectionId(),
+            ActiveDocument?.ConnectionId is not null ? ActiveDocument.Database : Explorer.SelectedDatabase);
 
     [RelayCommand]
     private async Task OpenAsync()
@@ -250,11 +278,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            var (text, encoding) = await QueryDocumentViewModel.ReadFileAsync(full);
+            var read = await TextFile.ReadAsync(full);
 
-            // Replace a pristine "Query 1" tab instead of piling up empty tabs.
-            var pristine = ActiveDocument is { IsUntitledAndEmpty: true, IsExecuting: false } a ? a : null;
-            AddDocument(_documents.Create(text, full, encoding, DefaultConnectionId(), ActiveDocument?.Database));
+            var pristine = ActiveDocument is { IsTemporaryAndEmpty: true, IsExecuting: false } a ? a : null;
+            AddDocument(_documents.Create(read.Text, full, read.Encoding, DefaultConnectionId(), ActiveDocument?.Database, isTemporary: false));
             if (pristine is not null)
             {
                 await CloseDocumentAsync(pristine);
@@ -299,7 +326,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async void OnDocumentSaved(object? sender, EventArgs e)
     {
-        // Saving settings.json applies it immediately (VS Code-style settings editing, no dialog).
         if (sender is QueryDocumentViewModel { FilePath: { } path } &&
             string.Equals(Path.GetFullPath(path), Path.GetFullPath(_settings.FilePath), StringComparison.OrdinalIgnoreCase))
         {
@@ -317,7 +343,15 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (document.IsDirty && !(document.FilePath is null && document.Document.TextLength == 0))
+        if (document.IsTemporary)
+        {
+            await document.FlushPendingAutosaveAsync();
+            if (document.FilePath is { } tempPath)
+            {
+                await _scratchFiles.DeleteIfEmptyOrWhitespaceAsync(tempPath);
+            }
+        }
+        else if (document.IsDirty && !(document.FilePath is null && document.Document.TextLength == 0))
         {
             switch (_dialogs.AskSaveChanges(document.Title.TrimEnd(' ', '●')))
             {
@@ -339,8 +373,6 @@ public sealed partial class MainViewModel : ObservableObject
         await document.DisposeAsync();
     }
 
-    // ---------- Execution ----------
-
     [RelayCommand]
     private async Task ExecuteAsync()
     {
@@ -351,7 +383,6 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (document.ConnectionId is null)
         {
-            // No connection yet: pick one, then run.
             ShowConnectionPicker("Select a connection to run this query", id =>
             {
                 document.ConnectionId = id;
@@ -419,8 +450,6 @@ public sealed partial class MainViewModel : ObservableObject
             Explorer.RefreshAll();
         }
     }
-
-    // ---------- Connect / disconnect ----------
 
     [RelayCommand]
     private void Connect() =>
@@ -563,7 +592,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
 
-        OpenScript(script, connectionId, database);
+        await OpenScriptAsync(script, connectionId, database);
     }
 
     private static string KindLabel(ExplorerNode node) => node.Kind switch
@@ -585,4 +614,68 @@ public sealed partial class MainViewModel : ObservableObject
         ExplorerNodeKind.Trigger => "R",
         _ => "·",
     };
+
+    private async Task<QueryDocumentViewModel?> CreatePermanentFromDiskAsync(WorkspaceTab tab)
+    {
+        if (tab.FilePath is null)
+        {
+            return null;
+        }
+
+        var read = await TextFile.ReadAsync(tab.FilePath);
+        return _documents.Create(read.Text, tab.FilePath, read.Encoding, tab.ConnectionId, tab.Database, isTemporary: false);
+    }
+
+    private async Task<QueryDocumentViewModel?> CreateTemporaryFromDiskAsync(WorkspaceTab tab)
+    {
+        if (tab.FilePath is null)
+        {
+            return null;
+        }
+
+        var read = await TextFile.ReadAsync(tab.FilePath);
+        return _documents.Create(read.Text, tab.FilePath, read.Encoding, tab.ConnectionId, tab.Database, isTemporary: true);
+    }
+
+    private async Task<QueryDocumentViewModel?> CreatePermanentWithUnsavedTextAsync(WorkspaceTab tab)
+    {
+        Encoding encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        if (tab.FilePath is { } path && File.Exists(path))
+        {
+            var read = await TextFile.ReadAsync(path);
+            encoding = read.Encoding;
+        }
+
+        return _documents.Create(
+            tab.UnsavedText ?? "",
+            tab.FilePath,
+            encoding,
+            tab.ConnectionId,
+            tab.Database,
+            isTemporary: false,
+            startDirty: tab.UnsavedText is not null);
+    }
+
+    private Task<QueryDocumentViewModel?> CreateMigratedTemporaryAsync(WorkspaceTab tab) =>
+        string.IsNullOrEmpty(tab.UnsavedText)
+            ? Task.FromResult<QueryDocumentViewModel?>(null)
+            : CreateMigratedTemporaryCoreAsync(tab);
+
+    private async Task<QueryDocumentViewModel?> CreateMigratedTemporaryCoreAsync(WorkspaceTab tab) =>
+        await _documents.CreateTemporaryAsync(
+            tab.UnsavedText,
+            connectionId: tab.ConnectionId,
+            database: tab.Database);
+
+    private async Task FlushAutosaveAsync(QueryDocumentViewModel document)
+    {
+        try
+        {
+            await document.FlushPendingAutosaveAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = $"Autosave paused: {ex.Message}";
+        }
+    }
 }
